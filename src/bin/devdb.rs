@@ -16,7 +16,7 @@
 //! This binary requires the `dev-db` feature, so it is never built for the
 //! container image.
 
-use postgresql_embedded::{PostgreSQL, Settings};
+use postgresql_embedded::{PostgreSQL, Settings, V18};
 use std::{path::PathBuf, process::Command};
 
 /// The database created inside the embedded server.
@@ -58,6 +58,8 @@ async fn run() -> Result<std::process::ExitCode, Box<dyn std::error::Error>> {
 
     let mut settings = Settings::new();
     settings.releases_url = ZONKY_RELEASES.to_owned();
+    // A persistent data directory requires an explicit database major track.
+    settings.version = V18.clone();
     settings.temporary = false;
     settings.installation_dir = base.join("postgresql");
     settings.data_dir = base.join("data");

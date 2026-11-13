@@ -1,5 +1,5 @@
 [toolchain]
-channel = "1.98"
+channel = "1.100"
 profile = "minimal"
 # Listed here rather than installed by CI: rustup resolves every cargo call
 # through this file, so a toolchain without these cannot run `cargo fmt` or

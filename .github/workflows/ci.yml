@@ -36,7 +36,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Only to put rustup on PATH: the channel, its components and the wasm
       # target all come from rust-toolchain.toml, which rustup applies to every
@@ -53,12 +53,12 @@ jobs:
       # dev-db is included so the development helper is linted too; without it
       # `required-features` excludes that target and it would rot unnoticed.
       - name: Check | Clippy (server)
-        run: cargo clippy --features server,dev-db --all-targets -- -D warnings
+        run: cargo clippy --locked --features server,dev-db --all-targets -- -D warnings
 
       # The client half of the app only exists on wasm32, so it needs its own
       # pass: a change that breaks the browser build compiles fine natively.
       - name: Check | WASM client
-        run: cargo check --features web --target wasm32-unknown-unknown
+        run: cargo check --locked --features web --target wasm32-unknown-unknown
 
       - name: Test
         env:
@@ -66,4 +66,4 @@ jobs:
           # Turns a broken database service into a failure rather than a
           # silently skipped end-to-end test.
           HAINVITER_REQUIRE_DB: "1"
-        run: cargo test --features server --no-fail-fast
+        run: cargo test --locked --features server --no-fail-fast

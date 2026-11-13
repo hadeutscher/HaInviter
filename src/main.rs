@@ -36,28 +36,36 @@ use ui::{AdminEvent, AdminEvents, Home, Invite, NotFound, SeatingTarget, Seating
 // Routes
 // ---------------------------------------------------------------------------
 
-/// Every page in the application.
-///
-/// Both admin routes carry the admin token in the path: there is no session, so
-/// the URL *is* the credential and must travel with every navigation.
-#[derive(Clone, Debug, PartialEq, Routable)]
-pub enum Route {
-    #[route("/")]
-    Home {},
+// Dioxus generates error constructors for infallible segments; see docs/dependencies.md.
+#[allow(unreachable_code)]
+mod routes {
+    use super::*;
 
-    /// A guest's personal invitation.
-    #[route("/i/:token")]
-    Invite { token: String },
+    /// Every page in the application.
+    ///
+    /// Both admin routes carry the admin token in the path: there is no session, so
+    /// the URL *is* the credential and must travel with every navigation.
+    #[derive(Clone, Debug, PartialEq, Routable)]
+    pub enum Route {
+        #[route("/")]
+        Home {},
 
-    #[route("/admin/:token")]
-    AdminEvents { token: String },
+        /// A guest's personal invitation.
+        #[route("/i/:token")]
+        Invite { token: String },
 
-    #[route("/admin/:token/e/:event_id")]
-    AdminEvent { token: String, event_id: i64 },
+        #[route("/admin/:token")]
+        AdminEvents { token: String },
 
-    #[route("/:..segments")]
-    NotFound { segments: Vec<String> },
+        #[route("/admin/:token/e/:event_id")]
+        AdminEvent { token: String, event_id: i64 },
+
+        #[route("/:..segments")]
+        NotFound { segments: Vec<String> },
+    }
 }
+
+pub use routes::Route;
 
 /// Root component: the locale, the global assets, and the router.
 #[component]

@@ -1,22 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# ============================================================================
-# HaInviter
-#
-# Builder and runtime are both Debian trixie, so the server binary links
-# against the glibc it was built against and no cross-compilation is involved:
-# `dx bundle` runs exactly as it does locally.
-#
-# An earlier version of this file targeted a statically linked musl binary on
-# an Alpine runtime. Getting there meant passing our own `@server --target` to
-# dx, which replaces the per-half feature sets dx infers from the Cargo.toml
-# feature names — and it shipped a "server" binary built with the *web*
-# features: no database, no routes, and a panic inside wasm-bindgen on the
-# first line of main. A ~25 MB runtime image is a good trade for not doing
-# that.
-# ============================================================================
-
-FROM rust:1.98-trixie AS builder
+# Builder/runtime compatibility and dx feature inference: docs/dependencies.md.
+FROM rust:1.100-trixie AS builder
 
 ARG DX_VERSION=0.7.10
 # Supplied by BuildKit: "amd64" or "arm64".
@@ -46,10 +31,10 @@ COPY . .
 # keeps peak memory within a hosted runner.
 #
 # No feature flags and no target: dx infers both from the Cargo.toml, and
-# overriding either is what broke the first version of this image.
+# overriding either replaces the feature sets inferred for the client and server.
 ENV CI=true
 RUN set -eux; \
-    dx bundle --package hainviter --release --debug-symbols=false; \
+    dx bundle --package hainviter --release --locked --debug-symbols=false; \
     test -x dist/server; \
     test -f dist/public/index.html
 

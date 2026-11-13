@@ -37,14 +37,14 @@ deadpool-postgres = { version = "0.14", default-features = false, features = [
     "rt_tokio_1",
 ], optional = true }
 dioxus = { version = "0.7", features = ["fullstack", "router"] }
-getrandom = { version = "0.3", optional = true }
+getrandom = { version = "0.4", optional = true }
 # libphonenumber's metadata, so a number written the way a contact card happens
 # to spell it normalises correctly for every country rather than for one guessed
 # one. Server-only on purpose: that metadata dwarfs the rest of the WASM bundle.
 phonenumber = { version = "0.3", optional = true }
 # rustls rather than the default native-tls: a development helper must not
 # require a system OpenSSL on every contributor's machine.
-postgresql_embedded = { version = "0.21", default-features = false, features = [
+postgresql_embedded = { version = "0.22", default-features = false, features = [
     "tls-rustls-ring",
     "tokio",
     "zonky",
@@ -124,3 +124,8 @@ codegen-units = 1
 lto = "thin"
 panic = "unwind"
 strip = true
+
+# wasm-bindgen requires custom sections until it has processed the linked module.
+[profile.wasm-release]
+inherits = "release"
+strip = "none"

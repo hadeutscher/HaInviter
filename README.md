@@ -170,6 +170,9 @@ The published image is `ghcr.io/hadeutscher/hainviter:latest` (amd64 and arm64),
 built by [`.github/workflows/docker.yml`](.github/workflows/docker.yml) on every
 push to `master` and on every `v*` tag.
 
+See [dependency and build compatibility](docs/dependencies.md) for release tracks,
+compiler constraints and validation.
+
 ## Configuration
 
 Everything is an environment variable; there is no configuration file.
