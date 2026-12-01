@@ -775,10 +775,17 @@ fn DetailsTab(
                     } else {
                         p { class: "md-body-large", {s.location_waiting.replace("{min}", &location::MIN_REPLIES.to_string())} }
                     }
-                    p { class: "md-body-small",
-                        {s.location_coverage
-                            .replace("{provided}", &plan.provided.to_string())
-                            .replace("{attending}", &plan.attending.to_string())}
+                    if plan.attending > 0 {
+                        p { class: "md-body-small",
+                            {s.location_coverage
+                                .replace("{provided}", &(plan.provided - plan.pending_with_city).to_string())
+                                .replace("{attending}", &plan.attending.to_string())}
+                        }
+                    }
+                    if plan.pending_with_city > 0 {
+                        p { class: "md-body-small",
+                            {s.location_pending_coverage.replace("{pending}", &plan.pending_with_city.to_string())}
+                        }
                     }
                     if plan.suggested_city.is_some() {
                         a { class: "md-button md-button--outlined location-plan__action",
@@ -866,6 +873,9 @@ fn GuestsTab(
     let mut edit_name = use_signal(String::new);
     let mut edit_phone = use_signal(String::new);
     let mut edit_party = use_signal(|| "1".to_owned());
+    let mut city_guest: Signal<Option<GuestDto>> = use_signal(|| None);
+    let mut city = use_signal(String::new);
+    let mut saving_city = use_signal(|| false);
     let mut removing: Signal<Option<GuestDto>> = use_signal(|| None);
 
     let add = move |_| {
@@ -954,6 +964,22 @@ fn GuestsTab(
                 }
                 Err(e) => toast.set(Some((message_of(&e), true))),
             }
+        });
+    };
+
+    let save_city = move |_| {
+        let Some(guest) = city_guest() else { return };
+        let selected = city().parse::<i32>().ok();
+        saving_city.set(true);
+        spawn(async move {
+            match api::set_guest_city(tok(), event_id, guest.id, selected).await {
+                Ok(()) => {
+                    city_guest.set(None);
+                    reload.restart();
+                }
+                Err(e) => toast.set(Some((message_of(&e), true))),
+            }
+            saving_city.set(false);
         });
     };
 
@@ -1052,6 +1078,11 @@ fn GuestsTab(
                                     origin: origin(),
                                     invite_template: invite_template.clone(),
                                     on_card: move |guest| card_guest.set(Some(guest)),
+                                    plan_location: event.plan_location,
+                                    on_city: move |g: GuestDto| {
+                                        city.set(g.host_city.map(|id| id.to_string()).unwrap_or_default());
+                                        city_guest.set(Some(g));
+                                    },
                                     on_edit: move |g: GuestDto| {
                                         edit_name.set(g.name.clone());
                                         edit_phone.set(g.phone.clone());
@@ -1119,6 +1150,34 @@ fn GuestsTab(
             }
         }
 
+        if let Some(guest) = city_guest() {
+            Dialog {
+                open: true,
+                title: s.host_city_title.to_owned(),
+                onclose: move |_| {
+                    if !saving_city() { city_guest.set(None); }
+                },
+                actions: rsx! {
+                    Button {
+                        kind: ButtonKind::Text,
+                        disabled: saving_city(),
+                        onclick: move |_| city_guest.set(None),
+                        "{s.cancel}"
+                    }
+                    Button { disabled: saving_city(), onclick: save_city, "{s.save}" }
+                },
+                p { class: "md-title-medium", "{guest.name}" }
+                SelectField {
+                    label: s.travel_city.to_owned(),
+                    value: city(),
+                    options: location::city_options(locale, s.travel_city_skip),
+                    disabled: saving_city(),
+                    onchange: move |e: FormEvent| city.set(e.value()),
+                }
+                p { class: "md-body-small md-on-surface-variant", "{s.host_city_help}" }
+            }
+        }
+
         if let Some(guest) = card_guest() {
             InvitationCardDialog {
                 key: "{guest.id}",
@@ -1165,6 +1224,8 @@ fn GuestRow(
     origin: String,
     invite_template: String,
     on_card: EventHandler<GuestDto>,
+    plan_location: bool,
+    on_city: EventHandler<GuestDto>,
     on_edit: EventHandler<GuestDto>,
     on_remove: EventHandler<GuestDto>,
     on_reissued: EventHandler<String>,
@@ -1298,6 +1359,20 @@ fn GuestRow(
                 }
                 if !guest.phone.is_empty() {
                     span { class: "guest-table__note", dir: "ltr", "{guest.phone}" }
+                }
+                if plan_location && guest.status == Rsvp::Pending {
+                    button {
+                        class: "guest-table__note guest-table__city",
+                        r#type: "button",
+                        onclick: {
+                            let guest = guest.clone();
+                            move |_| on_city.call(guest.clone())
+                        },
+                        {guest.host_city
+                            .and_then(|id| location::city_name(id, locale))
+                            .map(|city| s.host_city_known.replace("{city}", city))
+                            .unwrap_or_else(|| s.host_city_title.to_owned())}
+                    }
                 }
                 if !guest.invite_sent_at.is_empty() {
                     // The marker doubles as the control that clears it, so

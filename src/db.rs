@@ -535,27 +535,39 @@ pub async fn event_admin_view<C: GenericClient>(
     }))
 }
 
-/// Returns only coverage and the suggested locality. Never returns the input
-/// cities in either the event admin payload or a guest-list/export payload.
+/// Returns only coverage and the suggested locality, never individual replies.
+/// A city entered by the host is provisional until that guest replies.
 async fn location_plan<C: GenericClient>(client: &C, id: i64) -> Result<LocationPlan, String> {
     let rows = client
         .query(
-            "SELECT g.travel_city FROM guests g JOIN events e ON e.id = g.event_id
-             WHERE g.event_id = $1 AND g.status = 'attending' AND e.plan_location
+            "SELECT g.travel_city, g.status = 'attending'
+             FROM guests g JOIN events e ON e.id = g.event_id
+             WHERE g.event_id = $1 AND e.plan_location
+               AND (g.status = 'attending' OR (g.status = 'pending' AND g.travel_city IS NOT NULL))
              ORDER BY g.id",
             &[&id],
         )
         .await
         .map_err(|e| e.to_string())?;
-    let origins: Vec<i32> = rows
-        .iter()
-        .filter_map(|row| row.get::<_, Option<i32>>(0))
-        .filter(|&id| crate::location::valid_city(id))
-        .collect();
+    let mut origins = Vec::new();
+    let mut attending = 0;
+    let mut pending_with_city = 0;
+    for row in rows {
+        let confirmed: bool = row.get(1);
+        attending += usize::from(confirmed);
+        if let Some(city) = row
+            .get::<_, Option<i32>>(0)
+            .filter(|&id| crate::location::valid_city(id))
+        {
+            origins.push(city);
+            pending_with_city += usize::from(!confirmed);
+        }
+    }
     Ok(LocationPlan {
         suggested_city: crate::location::suggest(&origins),
         provided: origins.len(),
-        attending: rows.len(),
+        attending,
+        pending_with_city,
     })
 }
 
@@ -564,7 +576,7 @@ async fn location_plan<C: GenericClient>(client: &C, id: i64) -> Result<Location
 // ---------------------------------------------------------------------------
 
 const GUEST_FIELDS: &str = "id, name, token, max_party_size, status, party_size, note, \
-     responded_at, phone, invite_sent_at";
+     responded_at, phone, invite_sent_at, CASE WHEN status = 'pending' THEN travel_city END";
 
 fn guest_from_row(row: &tokio_postgres::Row) -> GuestDto {
     let status: String = row.get(4);
@@ -579,6 +591,7 @@ fn guest_from_row(row: &tokio_postgres::Row) -> GuestDto {
         responded_at: row.get(7),
         phone: row.get(8),
         invite_sent_at: row.get(9),
+        host_city: row.get(10),
     }
 }
 
@@ -682,6 +695,36 @@ pub async fn update_guest<C: GenericClient>(
         .map_err(|e| e.to_string())
 }
 
+/// Sets or clears the host's provisional city. Serialize against RSVP writes
+/// and venue confirmation using the same event row lock as `record_rsvp`.
+pub async fn set_guest_city(
+    client: &mut deadpool_postgres::Object,
+    event_id: i64,
+    guest_id: i64,
+    city: Option<i32>,
+) -> Result<bool, String> {
+    let tx = client.transaction().await.map_err(|e| e.to_string())?;
+    let event = tx
+        .query_opt(
+            "SELECT plan_location FROM events WHERE id = $1 FOR NO KEY UPDATE",
+            &[&event_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    if !event.is_some_and(|row| row.get::<_, bool>(0)) {
+        return Ok(false);
+    }
+    let changed = tx
+        .execute(
+            "UPDATE guests SET travel_city = $1 WHERE event_id = $2 AND id = $3 AND status = 'pending'",
+            &[&city, &event_id, &guest_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(changed == 1)
+}
+
 /// Records that the host has sent this guest their invitation.
 ///
 /// Sending happens in WhatsApp, outside this application entirely, so this is
@@ -713,7 +756,8 @@ pub async fn delete_guest<C: GenericClient>(client: &C, guest_id: i64) -> Result
 pub async fn reset_guest<C: GenericClient>(client: &C, guest_id: i64) -> Result<u64, String> {
     client
         .execute(
-            "UPDATE guests SET status = 'pending', party_size = 0, note = '', responded_at = ''
+            "UPDATE guests SET status = 'pending', party_size = 0, note = '', responded_at = '',
+                               travel_city = NULL
              WHERE id = $1",
             &[&guest_id],
         )

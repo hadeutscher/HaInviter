@@ -100,6 +100,7 @@ mod tests {
             note: note.to_owned(),
             responded_at: "2026-09-12T19:04:00+00:00".to_owned(),
             invite_sent_at: String::new(),
+            host_city: None,
         }
     }
 

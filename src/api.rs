@@ -344,6 +344,28 @@ pub async fn update_guest(
     Ok(phone)
 }
 
+/// Changes an estimate only while the venue is undecided and the guest is pending.
+#[server(endpoint = "set_guest_city")]
+pub async fn set_guest_city(
+    token: String,
+    event_id: i64,
+    guest_id: i64,
+    city: Option<i32>,
+) -> Result<(), ServerFnError> {
+    guard(&token)?;
+    if city.is_some_and(|id| !crate::location::valid_city(id)) {
+        return Err(ServerFnError::new(s().host_city_invalid));
+    }
+    let mut client = conn().await?;
+    if !crate::db::set_guest_city(&mut client, event_id, guest_id, city)
+        .await
+        .map_err(db_error)?
+    {
+        return Err(ServerFnError::new(s().host_city_unavailable));
+    }
+    Ok(())
+}
+
 /// Records whether the host has sent this guest their invitation.
 ///
 /// The sending itself happens in WhatsApp — or wherever the share sheet leads —

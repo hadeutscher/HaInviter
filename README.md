@@ -75,23 +75,26 @@ WhatsApp link-message action remains available alongside card sharing.
 
 Turn on **Help me pick a location** when creating an event. Guests see
 **Venue to be decided** on their personal invitation link and on generated
-cards. A guest who RSVPs yes can optionally choose the city they will travel
-from. The picker covers a [built-in list of Israeli cities and towns](assets/data/README.md)
-in English and Hebrew. It does not ask for GPS, a street address or a map account.
+cards. Before sharing a link, use **Guests → Set travel city** on the guest's
+row to add an optional estimate. The guest sees it preselected when they
+RSVP yes and can keep it, change it, or leave it blank. The picker covers a
+[built-in list of Israeli cities and towns](assets/data/README.md) in English
+and Hebrew. It does not ask for GPS, a street address or a map account.
 
-In the event's **Details** tab, the host can refresh to see how many attending
-invitations supplied a city. After three responses with cities, HaInviter finds
-the geometric median of the cities (one vote per invitation, not per plus-one)
-and suggests the nearest listed locality. It is a straight-line suggestion,
+In the event's **Details** tab, HaInviter shows how many confirmed and
+provisional travel cities it is using. The host's estimate counts until that
+guest replies; an RSVP replaces it, and a decline or a blank answer removes
+it. Once at least three invitations have cities, HaInviter finds their
+geometric median (one vote per invitation, not per plus-one) and suggests the
+nearest listed locality. It is a straight-line suggestion,
 not directions or a travel-time comparison.
 
 The host can enter any venue name and optional map URL and save the event to
 confirm it. The same personal links then show the venue; use the existing
 reminder workflow to tell guests. No messages are sent automatically.
-Individual city choices are not included in host guest lists, CSVs or RSVP
-logs. They are removed if a guest withdraws the choice or declines, and all
-choices for the event are cleared when planning is switched off or a venue is
-confirmed.
+Guest-entered city choices stay private to that guest and are not included
+in host guest lists. Neither source is included in CSVs or RSVP logs. All
+choices are cleared when planning is switched off or a venue is confirmed.
 
 ## Seating chart
 

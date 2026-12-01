@@ -220,6 +220,7 @@ mod tests {
             responded_at: String::new(),
             phone: String::new(),
             invite_sent_at: String::new(),
+            host_city: None,
         }
     }
 

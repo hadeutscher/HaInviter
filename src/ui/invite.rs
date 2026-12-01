@@ -296,6 +296,9 @@ fn InviteCard(token: String, initial: InviteView) -> Element {
                                     disabled: saving(),
                                     onchange: move |e: FormEvent| city.set(e.value().parse().ok()),
                                 }
+                                if current.status == Rsvp::Pending && current.travel_city.is_some() {
+                                    p { class: "md-body-small md-on-surface-variant", "{s.travel_city_prefilled}" }
+                                }
                                 p { class: "md-body-small md-on-surface-variant", "{s.travel_city_help}" }
                             }
                         }

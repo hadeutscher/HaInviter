@@ -164,6 +164,9 @@ pub struct GuestDto {
     /// host who starts the list on a phone and finishes on a laptop sees one
     /// consistent view of their progress — and so does every replica.
     pub invite_sent_at: String,
+    /// The host's own estimate for an unanswered invitation. Never an RSVP city.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_city: Option<i32>,
 }
 
 /// What importing one `.vcf` produced, reported back to the admin panel.
@@ -194,6 +197,8 @@ pub struct LocationPlan {
     pub suggested_city: Option<i32>,
     pub provided: usize,
     pub attending: usize,
+    #[serde(default)]
+    pub pending_with_city: usize,
 }
 
 // ---------------------------------------------------------------------------

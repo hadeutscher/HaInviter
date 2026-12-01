@@ -524,6 +524,55 @@ async fn exercise_location_planning(admin: &str) {
             .contains("המקום ייקבע בהמשך")
     );
 
+    let guest_id = |name: &str| before.guests.iter().find(|g| g.name == name).unwrap().id;
+    let set_city =
+        |name: &str, city| api::set_guest_city(admin.to_owned(), id, guest_id(name), city);
+    assert!(
+        api::set_guest_city(token("A"), id, guest_id("A"), Some(EILAT))
+            .await
+            .is_err()
+    );
+    assert!(
+        api::set_guest_city(admin.to_owned(), id + 1, guest_id("A"), Some(EILAT))
+            .await
+            .is_err()
+    );
+    assert!(set_city("A", Some(-1)).await.is_err());
+
+    for name in ["A", "B", "C"] {
+        set_city(name, Some(EILAT)).await.unwrap();
+    }
+    let seeded = api::get_event(admin.to_owned(), id).await.unwrap();
+    let plan = seeded.location_plan.unwrap();
+    assert_eq!(
+        (
+            plan.suggested_city,
+            plan.provided,
+            plan.attending,
+            plan.pending_with_city
+        ),
+        (Some(EILAT), 3, 0, 3)
+    );
+    assert_eq!(
+        seeded
+            .guests
+            .iter()
+            .find(|g| g.name == "A")
+            .unwrap()
+            .host_city,
+        Some(EILAT)
+    );
+    assert_eq!(
+        api::get_invite(token("A")).await.unwrap().travel_city,
+        Some(EILAT)
+    );
+    assert_eq!(api::get_invite(token("D")).await.unwrap().travel_city, None);
+    assert!(
+        !export::responses_csv(&seeded.guests, "https://invites.test", "{link}")
+            .contains(&EILAT.to_string())
+    );
+    set_city("C", None).await.unwrap();
+
     assert_eq!(
         respond("A", true, Some(RAMAT_GAN))
             .await
@@ -531,6 +580,20 @@ async fn exercise_location_planning(admin: &str) {
             .travel_city,
         Some(RAMAT_GAN)
     );
+    assert!(set_city("A", Some(EILAT)).await.is_err());
+    api::reset_guest(admin.to_owned(), guest_id("A"))
+        .await
+        .unwrap();
+    let reset = api::get_invite(token("A")).await.unwrap();
+    assert_eq!(reset.status, Rsvp::Pending);
+    assert_eq!(
+        reset.travel_city, None,
+        "reset must not expose a guest city as a host estimate"
+    );
+    respond("A", true, Some(RAMAT_GAN)).await.unwrap();
+
+    set_city("D", Some(EILAT)).await.unwrap();
+    assert_eq!(respond("D", true, None).await.unwrap().travel_city, None);
     assert_eq!(
         respond("D", true, Some(-1)).await.unwrap().travel_city,
         None
@@ -573,6 +636,10 @@ async fn exercise_location_planning(admin: &str) {
         (None, 2, 3)
     );
     respond("C", true, Some(EILAT)).await.unwrap();
+    api::reset_guest(admin.to_owned(), guest_id("D"))
+        .await
+        .unwrap();
+    set_city("D", Some(EILAT)).await.unwrap();
 
     api::update_event(
         admin.to_owned(),
@@ -587,6 +654,8 @@ async fn exercise_location_planning(admin: &str) {
     .unwrap();
     let confirmed = api::get_event(admin.to_owned(), id).await.unwrap();
     assert!(confirmed.location_plan.is_none());
+    assert!(confirmed.guests.iter().all(|g| g.host_city.is_none()));
+    assert!(set_city("A", Some(EILAT)).await.is_err());
     let after = respond("A", true, Some(RAMAT_GAN)).await.unwrap();
     assert!(!after.event.plan_location);
     assert_eq!(after.event.location_label(Locale::EnUs), "Garden Cafe");
