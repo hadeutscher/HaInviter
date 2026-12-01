@@ -6,6 +6,7 @@
 use crate::{
     api,
     i18n::{active, t},
+    location,
     types::{InviteView, Rsvp, RsvpSubmission},
     ui::{
         material::{Button, ButtonKind, Chip, Icon, Loading, SelectField, TextArea, Tone},
@@ -76,6 +77,7 @@ fn InviteCard(token: String, initial: InviteView) -> Element {
     });
     let mut party = use_signal(|| initial.party_size.max(1));
     let mut note = use_signal(|| initial.note.clone());
+    let mut city = use_signal(|| initial.travel_city);
     let mut saving = use_signal(|| false);
     let mut just_saved = use_signal(|| false);
     let mut error: Signal<Option<String>> = use_signal(|| None);
@@ -85,6 +87,7 @@ fn InviteCard(token: String, initial: InviteView) -> Element {
     let answered = current.status != Rsvp::Pending;
     let when = locale.format_datetime(&event.starts_at);
     let deadline = locale.format_date(&event.rsvp_deadline);
+    let venue = event.location_label(locale);
     let can_bring_others = event.allow_plus_ones && current.max_party_size > 1;
     let status_label = locale.status(current.status);
 
@@ -120,6 +123,11 @@ fn InviteCard(token: String, initial: InviteView) -> Element {
             attending: coming,
             party_size: party(),
             note: note(),
+            travel_city: if coming && view().event.plan_location {
+                city()
+            } else {
+                None
+            },
         };
         let token = token.clone();
         saving.set(true);
@@ -130,6 +138,7 @@ fn InviteCard(token: String, initial: InviteView) -> Element {
                 Ok(updated) => {
                     party.set(updated.party_size.max(1));
                     note.set(updated.note.clone());
+                    city.set(updated.travel_city);
                     view.set(updated);
                     just_saved.set(true);
                     saving.set(false);
@@ -178,7 +187,7 @@ fn InviteCard(token: String, initial: InviteView) -> Element {
                 }
 
                 // ── Where & when ─────────────────────────────────────────
-                if !when.is_empty() || !event.location.is_empty() {
+                if !when.is_empty() || !venue.is_empty() {
                     section { class: "md-card md-card--filled invite__card invite__details",
                         if !when.is_empty() {
                             div { class: "invite__detail",
@@ -189,13 +198,15 @@ fn InviteCard(token: String, initial: InviteView) -> Element {
                                 }
                             }
                         }
-                        if !event.location.is_empty() {
+                        if !venue.is_empty() {
                             div { class: "invite__detail",
                                 Icon { name: "place" }
                                 div {
                                     span { class: "md-label-large", "{s.invite_where}" }
-                                    span { class: "md-body-large", "{event.location}" }
-                                    if !event.location_url.is_empty() {
+                                    span { class: "md-body-large", "{venue}" }
+                                    if event.plan_location {
+                                        span { class: "md-body-small md-on-surface-variant", "{s.venue_tbd_help}" }
+                                    } else if !event.location_url.is_empty() {
                                         a {
                                             class: "invite__map-link",
                                             href: "{event.location_url}",
@@ -273,6 +284,19 @@ fn InviteCard(token: String, initial: InviteView) -> Element {
                                         party.set(n);
                                     }
                                 },
+                            }
+                        }
+
+                        if attending() == Some(true) && event.plan_location {
+                            div { class: "stack",
+                                SelectField {
+                                    label: s.travel_city.to_owned(),
+                                    value: city().map(|id| id.to_string()).unwrap_or_default(),
+                                    options: location::city_options(locale, s.travel_city_skip),
+                                    disabled: saving(),
+                                    onchange: move |e: FormEvent| city.set(e.value().parse().ok()),
+                                }
+                                p { class: "md-body-small md-on-surface-variant", "{s.travel_city_help}" }
                             }
                         }
 

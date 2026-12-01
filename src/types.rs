@@ -73,6 +73,9 @@ pub struct EventInput {
     pub location: String,
     /// Optional map link for the location.
     pub location_url: String,
+    /// Ask attending invitees for an optional travel city until a venue is set.
+    #[serde(default)]
+    pub plan_location: bool,
     /// Local wall-clock start, `YYYY-MM-DDTHH:MM` (the value an
     /// `<input type="datetime-local">` produces). Empty when unset.
     pub starts_at: String,
@@ -87,6 +90,14 @@ pub struct EventInput {
 }
 
 impl EventInput {
+    pub fn location_label(&self, locale: crate::i18n::Locale) -> &str {
+        if self.plan_location && self.location.is_empty() {
+            locale.strings().venue_tbd
+        } else {
+            &self.location
+        }
+    }
+
     pub fn card_caption(
         &self,
         template: &str,
@@ -97,7 +108,7 @@ impl EventInput {
         let text = template
             .replace("{event}", &self.title)
             .replace("{date}", &locale.format_datetime(&self.starts_at))
-            .replace("{location}", &self.location);
+            .replace("{location}", self.location_label(locale));
         crate::contacts::invite_message(&text, name, link)
     }
 
@@ -174,6 +185,15 @@ pub struct EventAdminView {
     pub id: i64,
     pub event: EventInput,
     pub guests: Vec<GuestDto>,
+    /// Host-only aggregate, with no individual travel locations.
+    pub location_plan: Option<LocationPlan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocationPlan {
+    pub suggested_city: Option<i32>,
+    pub provided: usize,
+    pub attending: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -212,6 +232,8 @@ pub struct InviteView {
     pub event: EventInput,
     /// True once the RSVP deadline has passed; the form is then read-only.
     pub closed: bool,
+    /// Only this invitation’s own optional city, never another guest’s.
+    pub travel_city: Option<i32>,
 }
 
 /// A guest's answer, submitted from the invitation page.
@@ -220,6 +242,8 @@ pub struct RsvpSubmission {
     pub attending: bool,
     pub party_size: i64,
     pub note: String,
+    #[serde(default)]
+    pub travel_city: Option<i32>,
 }
 
 // ---------------------------------------------------------------------------

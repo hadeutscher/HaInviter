@@ -12,6 +12,7 @@ good-looking invitation page for every guest.
   invitation to WhatsApp or the system share sheet straight from their row.
 - **Invitation cards** — upload your design or generate one from event details.
   Preview and share it with a personal caption for a first invitation or reminder.
+- **Find a meeting area** — send invitations before choosing a venue and get an area suggestion from optional travel cities.
 - **Seating chart** — drag everyone who accepted onto a plan of the venue, one
   token per person arriving.
 - **No accounts** — access is by unguessable link, for hosts and guests alike.
@@ -69,6 +70,28 @@ as sent. After sending, choose **Mark invitation as sent** to record it.
 Reminders are sent manually when ready, for example a week before the event;
 this feature does not schedule or automatically send messages. The original
 WhatsApp link-message action remains available alongside card sharing.
+
+## Pick a venue after inviting
+
+Turn on **Help me pick a location** when creating an event. Guests see
+**Venue to be decided** on their personal invitation link and on generated
+cards. A guest who RSVPs yes can optionally choose the city they will travel
+from. The picker covers a [built-in list of Israeli cities and towns](assets/data/README.md)
+in English and Hebrew. It does not ask for GPS, a street address or a map account.
+
+In the event's **Details** tab, the host can refresh to see how many attending
+invitations supplied a city. After three responses with cities, HaInviter finds
+the geometric median of the cities (one vote per invitation, not per plus-one)
+and suggests the nearest listed locality. It is a straight-line suggestion,
+not directions or a travel-time comparison.
+
+The host can enter any venue name and optional map URL and save the event to
+confirm it. The same personal links then show the venue; use the existing
+reminder workflow to tell guests. No messages are sent automatically.
+Individual city choices are not included in host guest lists, CSVs or RSVP
+logs. They are removed if a guest withdraws the choice or declines, and all
+choices for the event are cleared when planning is switched off or a venue is
+confirmed.
 
 ## Seating chart
 

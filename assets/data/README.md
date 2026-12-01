@@ -1,0 +1,3 @@
+# Travel city catalogue
+
+`travel-cities.tsv` is a curated subset of the [GeoNames Israel export](https://download.geonames.org/export/dump/IL.zip), downloaded 2026-12-01. GeoNames data is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The five columns are GeoNames ID, English name, Hebrew name, latitude and longitude. The original coordinates are rounded to five decimal places and the display names have been edited. Rows are sorted by stable ID; preserve those IDs when changing labels or adding cities. This is intentionally a starter list, not a complete national locality registry.

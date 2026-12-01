@@ -180,6 +180,7 @@ async fn an_event_can_be_created_invited_to_and_answered() {
             // More than her invitation covers: must be clamped, not rejected.
             party_size: 9,
             note: "  no nuts please  ".to_owned(),
+            travel_city: Some(295277),
         },
     )
     .await
@@ -187,6 +188,7 @@ async fn an_event_can_be_created_invited_to_and_answered() {
     assert_eq!(answered.status, Rsvp::Attending);
     assert_eq!(answered.party_size, 2);
     assert_eq!(answered.note, "no nuts please");
+    assert_eq!(answered.travel_city, None);
 
     let summary = &api::list_events(admin.clone()).await.expect("list")[0];
     assert_eq!(summary.attending, 1);
@@ -200,6 +202,7 @@ async fn an_event_can_be_created_invited_to_and_answered() {
             attending: false,
             party_size: 2,
             note: String::new(),
+            travel_city: None,
         },
     )
     .await
@@ -459,7 +462,148 @@ async fn an_event_can_be_created_invited_to_and_answered() {
         assert_eq!(seated, 0, "deleting an event clears its seating chart");
     }
 
+    exercise_location_planning(&admin).await;
+
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+async fn exercise_location_planning(admin: &str) {
+    const RAMAT_GAN: i32 = 293788;
+    const EILAT: i32 = 295277;
+    let id = api::create_event(
+        admin.to_owned(),
+        EventInput {
+            title: "Friday dinner".to_owned(),
+            plan_location: true,
+            ..EventInput::default()
+        },
+    )
+    .await
+    .unwrap();
+    api::add_guests(admin.to_owned(), id, "A, 4\nB\nC\nD".to_owned(), 1)
+        .await
+        .unwrap();
+    let before = api::get_event(admin.to_owned(), id).await.unwrap();
+    let plan = before.location_plan.as_ref().unwrap();
+    assert_eq!(
+        (plan.suggested_city, plan.provided, plan.attending),
+        (None, 0, 0)
+    );
+
+    let token = |name: &str| {
+        before
+            .guests
+            .iter()
+            .find(|g| g.name == name)
+            .unwrap()
+            .token
+            .clone()
+    };
+    let respond = |name: &str, attending, travel_city| {
+        api::submit_rsvp(
+            token(name),
+            RsvpSubmission {
+                attending,
+                party_size: 4,
+                note: String::new(),
+                travel_city,
+            },
+        )
+    };
+
+    let invite = api::get_invite(token("A")).await.unwrap();
+    assert_eq!(
+        invite.event.location_label(Locale::EnUs),
+        "Venue to be decided"
+    );
+    assert_eq!(invite.travel_city, None);
+    assert!(
+        invite
+            .event
+            .card_caption("{location}", "A", "https://invites.test", Locale::HeIl)
+            .contains("המקום ייקבע בהמשך")
+    );
+
+    assert_eq!(
+        respond("A", true, Some(RAMAT_GAN))
+            .await
+            .unwrap()
+            .travel_city,
+        Some(RAMAT_GAN)
+    );
+    assert_eq!(
+        respond("D", true, Some(-1)).await.unwrap().travel_city,
+        None
+    );
+    respond("B", true, Some(RAMAT_GAN)).await.unwrap();
+    let partial = api::get_event(admin.to_owned(), id).await.unwrap();
+    let plan = partial.location_plan.unwrap();
+    assert_eq!(
+        (plan.suggested_city, plan.provided, plan.attending),
+        (None, 2, 3)
+    );
+
+    respond("C", true, Some(EILAT)).await.unwrap();
+    let view = api::get_event(admin.to_owned(), id).await.unwrap();
+    let plan = view.location_plan.as_ref().unwrap();
+    assert_eq!(
+        (plan.suggested_city, plan.provided, plan.attending),
+        (Some(RAMAT_GAN), 3, 4)
+    );
+    assert_eq!(api::get_invite(token("D")).await.unwrap().travel_city, None);
+    assert!(
+        !serde_json::to_string(&view.guests)
+            .unwrap()
+            .contains("travel_city")
+    );
+    assert!(
+        !export::responses_csv(&view.guests, "https://invites.test", "{link}")
+            .contains("travel_city")
+    );
+
+    let declined = respond("C", false, Some(EILAT)).await.unwrap();
+    assert_eq!(declined.travel_city, None);
+    let plan = api::get_event(admin.to_owned(), id)
+        .await
+        .unwrap()
+        .location_plan
+        .unwrap();
+    assert_eq!(
+        (plan.suggested_city, plan.provided, plan.attending),
+        (None, 2, 3)
+    );
+    respond("C", true, Some(EILAT)).await.unwrap();
+
+    api::update_event(
+        admin.to_owned(),
+        id,
+        EventInput {
+            location: "Garden Cafe".to_owned(),
+            location_url: "https://example.com/map".to_owned(),
+            ..view.event
+        },
+    )
+    .await
+    .unwrap();
+    let confirmed = api::get_event(admin.to_owned(), id).await.unwrap();
+    assert!(confirmed.location_plan.is_none());
+    let after = respond("A", true, Some(RAMAT_GAN)).await.unwrap();
+    assert!(!after.event.plan_location);
+    assert_eq!(after.event.location_label(Locale::EnUs), "Garden Cafe");
+    assert_eq!(after.event.location_url, "https://example.com/map");
+    assert_eq!(after.travel_city, None);
+    let client = db::client().await.unwrap();
+    let retained: i64 = client
+        .query_one(
+            "SELECT COUNT(*) FROM guests WHERE event_id = $1 AND travel_city IS NOT NULL",
+            &[&id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(retained, 0);
+    let log = std::fs::read_to_string(audit::log_path().unwrap()).unwrap();
+    assert!(!log.contains("travel_city"));
 }
 
 /// What the server said has to survive the trip to a toast, and the wording the

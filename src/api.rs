@@ -143,8 +143,8 @@ pub async fn update_event(token: String, id: i64, input: EventInput) -> Result<(
     if input.title.is_empty() {
         return Err(ServerFnError::new(s().err_event_needs_title));
     }
-    let client = conn().await?;
-    let changed = crate::db::update_event(&**client, id, &input)
+    let mut client = conn().await?;
+    let changed = crate::db::update_event(&mut client, id, &input)
         .await
         .map_err(db_error)?;
     if changed == 0 {
@@ -597,6 +597,9 @@ pub async fn submit_rsvp(
         status,
         party_size,
         note: note.clone(),
+        travel_city: submission
+            .travel_city
+            .filter(|&id| crate::location::valid_city(id)),
     };
     crate::db::record_rsvp(&mut client, &reply)
         .await
@@ -672,6 +675,11 @@ fn sanitise(mut input: EventInput) -> EventInput {
     input.invitation_image = one_line(&input.invitation_image);
     input.location = one_line(&input.location);
     input.location_url = one_line(&input.location_url);
+    if !input.location.is_empty() {
+        input.plan_location = false;
+    } else if input.plan_location {
+        input.location_url.clear();
+    }
     input.starts_at = one_line(&input.starts_at);
     input.rsvp_deadline = one_line(&input.rsvp_deadline);
     input.description = input.description.trim().chars().take(4000).collect();

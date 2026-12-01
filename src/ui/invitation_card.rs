@@ -74,7 +74,7 @@ pub fn InvitationCardDialog(
         js_string(&event.title),
         js_string(&event.hosts),
         js_string(&locale.format_datetime(&event.starts_at)),
-        js_string(&event.location),
+        js_string(event.location_label(locale)),
         locale == crate::i18n::Locale::HeIl,
         include_str!("invitation_card.js"),
     );

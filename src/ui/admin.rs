@@ -7,7 +7,8 @@
 use crate::{
     Route, api,
     i18n::{active, t},
-    types::{EventAdminView, EventInput, EventSummary, GuestDto, Rsvp},
+    location,
+    types::{EventAdminView, EventInput, EventSummary, GuestDto, LocationPlan, Rsvp},
     ui::{
         SeatingTarget,
         invitation_card::InvitationCardDialog,
@@ -158,7 +159,11 @@ pub fn AdminEvents(token: String) -> Element {
     let navigator = navigator();
 
     let create = move |_| {
-        let input = form();
+        let mut input = form();
+        if input.plan_location {
+            input.location.clear();
+            input.location_url.clear();
+        }
         if input.title.trim().is_empty() {
             toast.set(Some((s.admin_needs_title.to_owned(), true)));
             return;
@@ -276,7 +281,7 @@ pub fn AdminEvents(token: String) -> Element {
                         if saving() { "{s.admin_creating}" } else { "{s.admin_create_event}" }
                     }
                 },
-                EventFields { token: tok(), form }
+                EventFields { token: tok(), form, creating: true }
             }
 
             if let Some((message, is_error)) = toast() {
@@ -394,7 +399,11 @@ fn ImageField(
 /// The editable fields of an event, shared by the create dialog and the event
 /// screen's "Details" tab.
 #[component]
-fn EventFields(token: String, form: Signal<EventInput>) -> Element {
+fn EventFields(
+    token: String,
+    form: Signal<EventInput>,
+    #[props(default)] creating: bool,
+) -> Element {
     let s = t();
     let tok = use_signal(|| token);
     let mut form = form;
@@ -422,16 +431,32 @@ fn EventFields(token: String, form: Signal<EventInput>) -> Element {
                 input_type: "datetime-local".to_owned(),
                 oninput: move |e: FormEvent| form.with_mut(|f| f.starts_at = e.value()),
             }
-            TextField {
-                label: s.field_location.to_owned(),
-                value: current.location.clone(),
-                oninput: move |e: FormEvent| form.with_mut(|f| f.location = e.value()),
+            if creating || current.location.is_empty() || current.plan_location {
+                div { class: "form-span-2",
+                    Switch {
+                        label: s.plan_location.to_owned(),
+                        checked: current.plan_location,
+                        onchange: move |checked| form.with_mut(|f| f.plan_location = checked),
+                    }
+                    if current.plan_location {
+                        p { class: "md-field__supporting", "{s.plan_location_help}" }
+                    }
+                }
             }
-            TextField {
-                label: s.field_map.to_owned(),
-                value: current.location_url.clone(),
-                supporting: s.field_map_help.to_owned(),
-                oninput: move |e: FormEvent| form.with_mut(|f| f.location_url = e.value()),
+            if !creating || !current.plan_location {
+                div { id: "venue-fields",
+                    TextField {
+                        label: s.field_location.to_owned(),
+                        value: current.location.clone(),
+                        oninput: move |e: FormEvent| form.with_mut(|f| f.location = e.value()),
+                    }
+                }
+                TextField {
+                    label: s.field_map.to_owned(),
+                    value: current.location_url.clone(),
+                    supporting: s.field_map_help.to_owned(),
+                    oninput: move |e: FormEvent| form.with_mut(|f| f.location_url = e.value()),
+                }
             }
             TextField {
                 label: s.field_deadline.to_owned(),
@@ -636,7 +661,10 @@ pub fn AdminEvent(token: String, event_id: i64) -> Element {
 
                 match tab() {
                     Tab::Details => rsx! {
-                        DetailsTab { token: tok(), event_id, form, toast, reload: detail }
+                        DetailsTab {
+                            token: tok(), event_id, form, toast, reload: detail,
+                            plan: view.location_plan.clone(),
+                        }
                     },
                     Tab::Guests => rsx! {
                         GuestsTab {
@@ -691,9 +719,12 @@ fn DetailsTab(
     form: Signal<EventInput>,
     toast: Signal<Toast>,
     reload: Resource<Result<EventAdminView, ServerFnError>>,
+    plan: Option<LocationPlan>,
 ) -> Element {
     let s = t();
+    let locale = active();
     let tok = use_signal(|| token);
+    let mut form = form;
     let mut toast = toast;
     let mut reload = reload;
     let mut saving = use_signal(|| false);
@@ -704,8 +735,13 @@ fn DetailsTab(
         let input = form();
         saving.set(true);
         spawn(async move {
+            let confirms_venue = !input.location.trim().is_empty();
+            let submitted_location = input.location.clone();
             match api::update_event(tok(), event_id, input).await {
                 Ok(()) => {
+                    if confirms_venue && form.peek().location == submitted_location {
+                        form.with_mut(|f| f.plan_location = false);
+                    }
                     toast.set(Some((s.admin_saved.to_owned(), false)));
                     reload.restart();
                 }
@@ -731,6 +767,27 @@ fn DetailsTab(
 
     rsx! {
         section { class: "md-card md-card--elevated stack",
+            if let Some(plan) = plan {
+                div { class: "location-plan stack",
+                    p { class: "md-label-large", "{s.location_suggested}" }
+                    if let Some(name) = plan.suggested_city.and_then(|id| location::city_name(id, locale)) {
+                        h2 { class: "md-title-large", {s.location_near.replace("{city}", name)} }
+                    } else {
+                        p { class: "md-body-large", {s.location_waiting.replace("{min}", &location::MIN_REPLIES.to_string())} }
+                    }
+                    p { class: "md-body-small",
+                        {s.location_coverage
+                            .replace("{provided}", &plan.provided.to_string())
+                            .replace("{attending}", &plan.attending.to_string())}
+                    }
+                    if plan.suggested_city.is_some() {
+                        a { class: "md-button md-button--outlined location-plan__action",
+                            href: "#venue-fields",
+                            "{s.location_finalize}"
+                        }
+                    }
+                }
+            }
             EventFields { token: tok(), form }
             div { class: "form-actions",
                 Button {

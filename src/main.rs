@@ -12,6 +12,7 @@
 mod api;
 mod contacts;
 mod i18n;
+mod location;
 mod seating;
 mod types;
 mod ui;

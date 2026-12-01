@@ -751,3 +751,19 @@ h1, h2, h3, h4 {
   letter-spacing: normal;
   text-transform: none;
 }
+
+/* Host-only aggregate; never render individual travel cities here. */
+.location-plan {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border-radius: var(--md-shape-lg);
+  padding: 1rem;
+}
+
+.location-plan__action {
+  align-self: start;
+}
+
+#venue-fields {
+  scroll-margin-block-start: 5rem;
+}

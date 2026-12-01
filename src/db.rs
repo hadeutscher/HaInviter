@@ -11,7 +11,8 @@
 //! so the extra ceremony of `timestamptz` would buy nothing here.
 
 use crate::types::{
-    EventAdminView, EventInput, EventSummary, GuestDto, InviteView, Rsvp, SeatPlacement,
+    EventAdminView, EventInput, EventSummary, GuestDto, InviteView, LocationPlan, Rsvp,
+    SeatPlacement,
 };
 use deadpool_postgres::{Config, Pool, Runtime};
 use std::sync::OnceLock;
@@ -191,6 +192,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
          ALTER TABLE events ADD COLUMN IF NOT EXISTS card_message TEXT NOT NULL DEFAULT '';
          ALTER TABLE events ADD COLUMN IF NOT EXISTS reminder_message TEXT NOT NULL DEFAULT '';",
     ),
+    (
+        "0006-location-planning",
+        "ALTER TABLE events ADD COLUMN IF NOT EXISTS plan_location BOOLEAN NOT NULL DEFAULT FALSE;
+         ALTER TABLE guests ADD COLUMN IF NOT EXISTS travel_city INTEGER;",
+    ),
 ];
 
 // ---------------------------------------------------------------------------
@@ -355,7 +361,7 @@ pub async fn setting_or_insert<C: GenericClient>(
 
 const EVENT_FIELDS: &str = "title, hosts, description, cover_image, location, \
                             location_url, starts_at, rsvp_deadline, allow_plus_ones, \
-                            venue_map, whatsapp_message, invitation_image, card_message, reminder_message";
+                            venue_map, whatsapp_message, invitation_image, card_message, reminder_message, plan_location";
 
 fn event_from_row(row: &tokio_postgres::Row, offset: usize) -> EventInput {
     EventInput {
@@ -373,6 +379,7 @@ fn event_from_row(row: &tokio_postgres::Row, offset: usize) -> EventInput {
         invitation_image: row.get(offset + 11),
         card_message: row.get(offset + 12),
         reminder_message: row.get(offset + 13),
+        plan_location: row.get(offset + 14),
     }
 }
 
@@ -413,8 +420,8 @@ pub async fn create_event<C: GenericClient>(client: &C, input: &EventInput) -> R
     let row = client
         .query_one(
             "INSERT INTO events (title, hosts, description, cover_image, location, location_url,
-                                 starts_at, rsvp_deadline, allow_plus_ones, venue_map, whatsapp_message, invitation_image, card_message, reminder_message, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
+                                 starts_at, rsvp_deadline, allow_plus_ones, venue_map, whatsapp_message, invitation_image, card_message, reminder_message, plan_location, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id",
             &[
                 &input.title,
                 &input.hosts,
@@ -430,6 +437,7 @@ pub async fn create_event<C: GenericClient>(client: &C, input: &EventInput) -> R
                 &input.invitation_image,
                 &input.card_message,
                 &input.reminder_message,
+                &input.plan_location,
                 &now(),
             ],
         )
@@ -438,19 +446,20 @@ pub async fn create_event<C: GenericClient>(client: &C, input: &EventInput) -> R
     Ok(row.get(0))
 }
 
-pub async fn update_event<C: GenericClient>(
-    client: &C,
+pub async fn update_event(
+    client: &mut deadpool_postgres::Object,
     id: i64,
     input: &EventInput,
 ) -> Result<u64, String> {
-    client
+    let tx = client.transaction().await.map_err(|e| e.to_string())?;
+    let changed = tx
         .execute(
             "UPDATE events SET title = $1, hosts = $2, description = $3, cover_image = $4,
                                location = $5, location_url = $6, starts_at = $7,
                                rsvp_deadline = $8, allow_plus_ones = $9, venue_map = $10,
                                whatsapp_message = $11, invitation_image = $12,
-                               card_message = $13, reminder_message = $14
-             WHERE id = $15",
+                               card_message = $13, reminder_message = $14, plan_location = $15
+             WHERE id = $16",
             &[
                 &input.title,
                 &input.hosts,
@@ -466,11 +475,22 @@ pub async fn update_event<C: GenericClient>(
                 &input.invitation_image,
                 &input.card_message,
                 &input.reminder_message,
+                &input.plan_location,
                 &id,
             ],
         )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if changed != 0 && !input.plan_location {
+        tx.execute(
+            "UPDATE guests SET travel_city = NULL WHERE event_id = $1 AND travel_city IS NOT NULL",
+            &[&id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(changed)
 }
 
 pub async fn delete_event<C: GenericClient>(client: &C, id: i64) -> Result<u64, String> {
@@ -501,11 +521,42 @@ pub async fn event_admin_view<C: GenericClient>(
         .await
         .map_err(|e| e.to_string())?;
     let Some(row) = row else { return Ok(None) };
+    let event = event_from_row(&row, 0);
+    let location_plan = if event.plan_location {
+        Some(location_plan(client, id).await?)
+    } else {
+        None
+    };
     Ok(Some(EventAdminView {
         id,
-        event: event_from_row(&row, 0),
+        event,
         guests: list_guests(client, id).await?,
+        location_plan,
     }))
+}
+
+/// Returns only coverage and the suggested locality. Never returns the input
+/// cities in either the event admin payload or a guest-list/export payload.
+async fn location_plan<C: GenericClient>(client: &C, id: i64) -> Result<LocationPlan, String> {
+    let rows = client
+        .query(
+            "SELECT g.travel_city FROM guests g JOIN events e ON e.id = g.event_id
+             WHERE g.event_id = $1 AND g.status = 'attending' AND e.plan_location
+             ORDER BY g.id",
+            &[&id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let origins: Vec<i32> = rows
+        .iter()
+        .filter_map(|row| row.get::<_, Option<i32>>(0))
+        .filter(|&id| crate::location::valid_city(id))
+        .collect();
+    Ok(LocationPlan {
+        suggested_city: crate::location::suggest(&origins),
+        provided: origins.len(),
+        attending: rows.len(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -808,7 +859,7 @@ pub async fn invite_by_token<C: GenericClient>(
         .query_opt(
             &format!(
                 "SELECT g.id, g.event_id, g.name, g.max_party_size, g.status, g.party_size,
-                        g.note, {columns}
+                        g.note, CASE WHEN e.plan_location THEN g.travel_city END, {columns}
                  FROM guests g JOIN events e ON e.id = g.event_id
                  WHERE g.token = $1"
             ),
@@ -827,7 +878,8 @@ pub async fn invite_by_token<C: GenericClient>(
             status: Rsvp::from_db(&status),
             party_size: row.get(5),
             note: row.get(6),
-            event: event_from_row(&row, 7),
+            travel_city: row.get(7),
+            event: event_from_row(&row, 8),
             closed: false,
         },
     )))
@@ -845,6 +897,7 @@ pub struct RsvpRecord {
     pub status: Rsvp,
     pub party_size: i64,
     pub note: String,
+    pub travel_city: Option<i32>,
 }
 
 /// Records a guest's answer and appends it to the reply history, atomically:
@@ -856,8 +909,23 @@ pub async fn record_rsvp(
     let at = now();
     let status = reply.status.as_str();
     let tx = client.transaction().await.map_err(|e| e.to_string())?;
+    // Serialize travel-city writes with venue confirmation. A guest submitting
+    // a stale open form after confirmation cannot repopulate expired data.
+    let event = tx
+        .query_one(
+            "SELECT plan_location FROM events WHERE id = $1 FOR NO KEY UPDATE",
+            &[&reply.event_id],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let travel_city = if event.get::<_, bool>(0) && reply.status == Rsvp::Attending {
+        reply.travel_city
+    } else {
+        None
+    };
     tx.execute(
-        "UPDATE guests SET status = $1, party_size = $2, note = $3, responded_at = $4
+        "UPDATE guests SET status = $1, party_size = $2, note = $3,
+                           responded_at = $4, travel_city = $6
          WHERE id = $5",
         &[
             &status,
@@ -865,6 +933,7 @@ pub async fn record_rsvp(
             &reply.note,
             &at,
             &reply.guest_id,
+            &travel_city,
         ],
     )
     .await
