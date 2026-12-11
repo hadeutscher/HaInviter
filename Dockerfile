@@ -3,7 +3,7 @@
 # Builder/runtime compatibility and dx feature inference: docs/dependencies.md.
 FROM rust:1.100-trixie AS builder
 
-ARG DX_VERSION=0.7.10
+ARG DX_VERSION=0.7.11
 # Supplied by BuildKit: "amd64" or "arm64".
 ARG TARGETARCH
 
